@@ -1,0 +1,72 @@
+import { useState, useRef, useCallback } from 'react';
+
+export interface VideoPlayerState {
+  isPlaying: boolean;
+  isFullscreen: boolean;
+  currentTime: number;
+  duration: number;
+}
+
+export function useVideoPlayer() {
+  const [state, setState] = useState<VideoPlayerState>({
+    isPlaying: false,
+    isFullscreen: false,
+    currentTime: 0,
+    duration: 0,
+  });
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  const play = useCallback(() => {
+    videoRef.current?.play();
+    setState((prev) => ({ ...prev, isPlaying: true }));
+  }, []);
+
+  const pause = useCallback(() => {
+    videoRef.current?.pause();
+    setState((prev) => ({ ...prev, isPlaying: false }));
+  }, []);
+
+  const togglePlay = useCallback(() => {
+    if (state.isPlaying) {
+      pause();
+    } else {
+      play();
+    }
+  }, [state.isPlaying, play, pause]);
+
+  const toggleFullscreen = useCallback(() => {
+    setState((prev) => ({ ...prev, isFullscreen: !prev.isFullscreen }));
+  }, []);
+
+  const seek = useCallback((time: number) => {
+    if (videoRef.current) {
+      videoRef.current.currentTime = time;
+    }
+  }, []);
+
+  const setVideo = useCallback((video: HTMLVideoElement) => {
+    videoRef.current = video;
+    video.addEventListener('timeupdate', () => {
+      setState((prev) => ({
+        ...prev,
+        currentTime: video.currentTime,
+        duration: video.duration || 0,
+      }));
+    });
+    video.addEventListener('ended', () => {
+      setState((prev) => ({ ...prev, isPlaying: false }));
+    });
+  }, []);
+
+  return {
+    ...state,
+    videoRef,
+    play,
+    pause,
+    togglePlay,
+    toggleFullscreen,
+    seek,
+    setVideo,
+  };
+}

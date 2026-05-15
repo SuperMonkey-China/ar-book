@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MindAR Target 编译器</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+      background: #0a0a0a;
+      color: #fff;
+      min-height: 100vh;
+      padding: 2rem;
+    }
+    h1 { font-size: 1.5rem; margin-bottom: 1rem; }
+    .card {
+      background: #1a1a1a;
+      border: 1px solid #333;
+      border-radius: 12px;
+      padding: 1.5rem;
+      margin-bottom: 1rem;
+    }
+    .upload-area {
+      border: 2px dashed #444;
+      border-radius: 8px;
+      padding: 2rem;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s;
+    }
+    .upload-area:hover { border-color: #818cf8; }
+    .upload-area input { display: none; }
+    .preview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 1rem;
+      margin-top: 1rem;
+    }
+    .preview-item {
+      position: relative;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid #333;
+    }
+    .preview-item img {
+      width: 100%;
+      height: 120px;
+      object-fit: cover;
+    }
+    .preview-item .remove-btn {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: rgba(239, 68, 68, 0.8);
+      border: none;
+      color: white;
+      cursor: pointer;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    button.generate {
+      background: #818cf8;
+      color: white;
+      border: none;
+      padding: 0.75rem 2rem;
+      border-radius: 8px;
+      font-size: 1rem;
+      cursor: pointer;
+      margin-top: 1rem;
+    }
+    button.generate:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .status {
+      margin-top: 1rem;
+      padding: 0.75rem;
+      border-radius: 8px;
+      background: #1a1a2e;
+      font-size: 0.875rem;
+    }
+    .tip {
+      color: #888;
+      font-size: 0.8rem;
+      margin-top: 0.5rem;
+    }
+  </style>
+</head>
+<body>
+  <h1>MindAR Target 编译器</h1>
+  <p class="tip">上传绘本页面图片，编译生成 .mind 文件，用于AR图像识别</p>
+
+  <div class="card">
+    <div class="upload-area" id="uploadArea" onclick="document.getElementById('fileInput').click()">
+      <input type="file" id="fileInput" accept="image/*" multiple>
+      <p>点击或拖拽上传绘本页面图片</p>
+      <p class="tip">支持 JPG/PNG，建议分辨率 1000px 以上</p>
+    </div>
+    <div class="preview-grid" id="previewGrid"></div>
+    <button class="generate" id="generateBtn" disabled onclick="generateTarget()">
+      生成 .mind 文件
+    </button>
+    <div class="status" id="status" style="display:none"></div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-qrcode.prod.js"></script>
+  <script>
+    const images = [];
+    const fileInput = document.getElementById('fileInput');
+    const previewGrid = document.getElementById('previewGrid');
+    const generateBtn = document.getElementById('generateBtn');
+    const statusEl = document.getElementById('status');
+
+    fileInput.addEventListener('change', (e) => {
+      const files = Array.from(e.target.files);
+      files.forEach(file => {
+        if (!file.type.startsWith('image/')) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const dataUrl = ev.target.result;
+          images.push({ name: file.name, dataUrl });
+          updatePreview();
+          generateBtn.disabled = images.length === 0;
+        };
+        reader.readAsDataURL(file);
+      });
+    });
+
+    function updatePreview() {
+      previewGrid.innerHTML = '';
+      images.forEach((img, idx) => {
+        const item = document.createElement('div');
+        item.className = 'preview-item';
+        item.innerHTML = `
+          <img src="${img.dataUrl}" alt="${img.name}">
+          <button class="remove-btn" onclick="removeImage(${idx})">x</button>
+        `;
+        previewGrid.appendChild(item);
+      });
+    }
+
+    function removeImage(idx) {
+      images.splice(idx, 1);
+      updatePreview();
+      generateBtn.disabled = images.length === 0;
+    }
+
+    async function generateTarget() {
+      if (images.length === 0) return;
+      statusEl.style.display = 'block';
+      statusEl.textContent = '正在编译...这可能需要几分钟';
+
+      try {
+        // 使用 MindAR compiler API
+        const compiler = new window.MindAR.Compiler();
+        const imgElements = await Promise.all(
+          images.map(async (img) => {
+            const el = new Image();
+            el.src = img.dataUrl;
+            await new Promise(r => { el.onload = r; });
+            return el;
+          })
+        );
+
+        // 编译目标
+        const target = await compiler.compileImageTargets(imgElements);
+        
+        // 下载 .mind 文件
+        const blob = new Blob([JSON.stringify(target)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'book-targets.mind';
+        a.click();
+        URL.revokeObjectURL(url);
+
+        statusEl.textContent = '编译完成！文件已下载。请将 book-targets.mind 放入 public/targets/ 目录';
+      } catch (err) {
+        statusEl.textContent = '编译失败: ' + err.message;
+        console.error(err);
+      }
+    }
+  </script>
+</body>
+</html>
